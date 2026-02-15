@@ -1,0 +1,7 @@
+# Ignore the entire Zookeeper folder
+DistributedPaymentSystem/apache-zookeeper-*/
+
+# Ignore Eclipse/IDE settings
+.classpath
+.project
+.settings/
