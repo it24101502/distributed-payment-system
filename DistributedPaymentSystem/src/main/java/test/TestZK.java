@@ -12,5 +12,5 @@ public class TestZK {
     }
 }
 
-//console output: Connected to ZooKeeper
+// console output: Connected to ZooKeeper
 // Testing success.
