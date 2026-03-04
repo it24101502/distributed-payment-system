@@ -1,8 +1,5 @@
-# distributed-payment-system
-Distributed Payment Processing System - Group 11 Assignment
-
 # Time Synchronization Module  
-Distributed Payment Processing System  
+Distributed Payment Processing System  - Group 11 Assignment
 
 ## Overview
 This module implements time synchronization for the distributed payment processing system.  
