@@ -1,4 +1,4 @@
-# Data Replication & Deduplication Module
+# Data Replication & Consistency
 Distributed Payment Processing System – Group 11 Assignment
 
 ## Overview
