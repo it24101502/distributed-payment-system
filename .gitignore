@@ -1,5 +1,38 @@
-DistributedPaymentSystem/apache-zookeeper-3.8.4-bin/docs/ 
-DistributedPaymentSystem/apache-zookeeper-3.8.4-bin/lib/ 
-.project 
-.classpath 
-.settings/ 
+# ZooKeeper build artifacts
+DistributedPaymentSystem/apache-zookeeper-3.8.4-bin/docs/
+DistributedPaymentSystem/apache-zookeeper-3.8.4-bin/lib/
+.project
+.classpath
+.settings/
+
+# Maven build
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# Spring Tool Suite (STS)
+.apt_generated
+.factorypath
+.springBeans
+.sts4-cache
+
+# IntelliJ IDEA
+.idea/
+*.iws
+*.iml
+*.ipr
+
+# NetBeans
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+# VS Code
+.vscode/
