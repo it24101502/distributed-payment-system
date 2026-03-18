@@ -35,7 +35,14 @@ public class PaymentController {
             try {
                 restTemplate.postForObject(backup, payment, String.class);
             } catch (Exception e) {
-                System.out.println("Backup unreachable");
+                System.out.println("Retrying backup...");
+
+                try {
+                    Thread.sleep(1000);
+                    restTemplate.postForObject(backup, payment, String.class);
+                } catch (Exception ex) {
+                    System.out.println("Backup failed permanently");
+                }
             }
         }
 
