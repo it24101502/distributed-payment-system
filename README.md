@@ -1,101 +1,60 @@
-# Distributed Payment Processing System
-SE2062 – Distributed Systems  
-Group 11 – Y2S2 Computer Science  
-
----
+# Consensus & Leader Election Module
+SE2062 – Distributed Systems 
+Distributed Payment Processing System – Group 11 Assignment
+IT24103193 - Mannapperuma M.D.S.S.
 
 ## Overview
-The Distributed Payment Processing System integrates multiple modules to ensure reliable, consistent, and fault‑tolerant payment processing. The integration branch combines all individual components into a unified distributed architecture, ensuring proper communication between services, correct data flow, and resilience during failures.
 
----
+This module ensures that distributed nodes agree on a single leader responsible for coordinating important system decisions.
 
-## Integrated Architecture
-The system integrates the following components:
-- Payment Processing Servers  
-- Load Balancer  
-- Fault Tolerance Mechanism (Heartbeat & Failover)  
-- Data Replication & Consistency Layer  
-- Database Layer  
-- Client/API Interface  
+Consensus is necessary in distributed systems to avoid conflicts, inconsistent logs, and split-brain scenarios.
 
-All components communicate using REST APIs within a distributed environment.
+## Objectives
 
----
+- Elect a single leader among multiple nodes
+- Ensure agreement on transaction ordering
+- Handle node crashes and re-election
+- Maintain system consistency during failures
 
-## Integration Objectives
-- Connect multiple payment servers under a load balancer  
-- Enable inter‑service communication  
-- Integrate heartbeat‑based failure detection  
-- Implement automatic failover and recovery mechanisms  
-- Ensure transaction consistency across servers via replication  
-- Validate complete end‑to‑end payment flow  
+## Design Approach
 
----
+The system uses a ZooKeeper-based leader election mechanism:
 
-## Fault Tolerance Module
-**Member 1 – Suwasthikka S (IT24101502)**  
-This module ensures the system continues functioning even when one or more payment server nodes fail.
+1. Each server registers under `/servers`
+2. The server with the smallest sequential node becomes the leader
+3. Leader coordinates:
+   - Timestamp assignment
+   - Log replication
+   - Transaction ordering
+4. If leader crashes:
+   - ZooKeeper removes its EPHEMERAL node
+   - Remaining nodes automatically trigger re-election
 
-**Objectives:**
-- Implement redundancy using multiple payment servers  
-- Failure detection using heartbeat mechanism  
-- Automatic failover handling  
-- Server recovery mechanism  
+## Leader Responsibilities
 
----
+- Assign global timestamps
+- Coordinate replication
+- Approve transaction commits
+- Maintain distributed agreement
 
-## Data Replication and Consistency Module
-**Member 2 – Kekulawala KVIT (IT24103453)**  
-This module ensures payment details (ledger) are replicated across multiple nodes while maintaining consistency and availability.
+## Failure Handling
 
-**Objectives:**
-- Replicate transaction logs across multiple servers  
-- Prevent duplicate payment execution  
-- Maintain consistent transaction history  
-- Ensure idempotent request handling  
+- EPHEMERAL znodes automatically removed on crash
+- New leader elected automatically
+- No manual intervention required
 
-**Design Approach:**
-- Each processed transaction is written to a replicated log  
-- Every transaction has a unique request ID  
-- Before processing, the server checks if the request ID already exists in completed logs  
-- If it exists → Skip processing (duplicate prevention)  
-- If not → Process and replicate the transaction  
+## Integration Points
 
-**Integration Points:**
-- Fault Tolerance (for crash recovery)  
-- Time Synchronization (for ordered logs)  
-- Consensus Module (for leader‑based replication)  
+This module integrates with:
 
-**Expected Outcome:**
-- No duplicate payments  
-- Consistent transaction logs across nodes  
-- Reliable distributed ledger behavior  
+- Time Synchronization (leader assigns timestamps)
+- Replication module (leader coordinates log updates)
+- Fault Tolerance (automatic recovery after leader crash)
 
----
+## Expected Outcome
 
-## System Workflow
-1. Client sends a payment request  
-2. Load balancer routes the request to an active payment server  
-3. Payment server processes the transaction  
-4. Transaction is stored in the replicated database layer  
-5. Fault tolerance module continuously monitors servers  
-6. If a failure is detected, traffic is redirected to a backup server  
-7. Recovery mechanisms bring failed nodes back into sync  
+- Single active leader at a time
+- Consistent transaction ordering
+- Automatic recovery after leader failure
 
----
 
-## Current Progress
-- Core service structure established  
-- Fault tolerance integrated with server instances  
-- Replication strategy implemented  
-- Communication interfaces defined  
-- Integration testing in progress  
-
----
-
-## Testing Strategy
-- Normal transaction processing  
-- Server crash simulation  
-- Automatic failover verification  
-- Data consistency validation under concurrent load  
-- Node recovery and synchronization testing  
