@@ -1,0 +1,39 @@
+package timesync;
+
+public class Payment {
+    private String paymentId;
+    private double amount;
+    private String timestamp;
+    private String status;
+
+    public Payment(String paymentId, double amount, String timestamp, String status) {
+        this.paymentId = paymentId;
+        this.amount = amount;
+        this.timestamp = timestamp;
+        this.status = status;
+    }
+
+    public String toJSON() {
+        return String.format(
+            "{\"paymentId\":\"%s\",\"amount\":%f,\"timestamp\":\"%s\",\"status\":\"%s\"}",
+            paymentId, amount, timestamp, status
+        );
+    }
+
+    public static Payment fromJSON(String json) {
+        String[] parts = json.replace("{", "").replace("}", "").replace("\"", "").split(",");
+
+        String id = parts[0].split(":")[1];
+        double amount = Double.parseDouble(parts[1].split(":")[1]);
+        String timestamp = parts[2].split(":")[1];
+        String status = parts[3].split(":")[1];
+
+        return new Payment(id, amount, timestamp, status);
+    }
+
+    @Override
+    public String toString() {
+        return paymentId + " | " + amount + " | " + timestamp + " | " + status;
+    }
+}
+ 
