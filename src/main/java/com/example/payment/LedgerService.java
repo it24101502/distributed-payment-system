@@ -1,13 +1,13 @@
 package com.example.payment;
 
 import org.springframework.stereotype.Service;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 
 @Service
 public class LedgerService {
 
-    private Map<String, Payment> ledger = new HashMap<>();
+    private Map<String, Payment> ledger = new ConcurrentHashMap<>();
 
     public boolean exists(String transactionId) {
         return ledger.containsKey(transactionId);
