@@ -34,13 +34,30 @@ All components communicate using REST APIs within a distributed environment.
 
 ## Fault Tolerance Module
 **Member 1 – Suwasthikka S (IT24101502)**  
-This module ensures the system continues functioning even when one or more payment server nodes fail.
+This module ensures the system continues functioning even when one or more payment server nodes fail, maintaining service availability and reliability.
 
 **Objectives:**
-- Implement redundancy using multiple payment servers  
-- Failure detection using heartbeat mechanism  
-- Automatic failover handling  
-- Server recovery mechanism  
+-Provide redundancy using multiple payment servers
+-Detect failures using a heartbeat mechanism
+-Automatically reroute traffic during failover
+-Enable seamless server recovery and reintegration 
+
+**Design Approach:**
+-Each server periodically sends heartbeat signals to the monitoring service
+-If a heartbeat is missed beyond a threshold, the server is marked as failed
+-Load balancer redirects incoming requests to healthy servers automatically
+-Recovery mechanism brings failed nodes back online and synchronizes them with the latest transaction logs
+
+**Integration Points:**
+-Data Replication (ensures recovered servers receive consistent logs)
+-Time Synchronization (keeps recovered nodes aligned with global transaction order)
+-Client/API Interface (transparent failover without disrupting client requests)
+
+**Expected Outcome:**
+-Continuous service availability despite node failures
+-Automatic detection and failover with minimal downtime
+-Recovered nodes reintegrated smoothly into the cluster
+-Improved resilience of the distributed payment system
 
 ---
 
@@ -70,6 +87,33 @@ This module ensures payment details (ledger) are replicated across multiple node
 - No duplicate payments  
 - Consistent transaction logs across nodes  
 - Reliable distributed ledger behavior  
+
+---
+
+## Time Synchronization Module
+**Member 3 – Peiris M P V P (IT24100245)**  
+This module ensures all payment transactions across distributed servers maintain consistent and correctly ordered timestamps.
+
+**Objectives:**
+-Prevent inconsistencies caused by clock skew across servers
+-Assign identical timestamps to replicated transactions
+-Maintain globally ordered transaction logs
+
+**Design Approach:**
+-Leader-based timestamping mechanism
+-Leader assigns a timestamp when receiving a payment request
+-Timestamp replicated to all follower servers along with the transaction log
+-Followers store the transaction using the leader’s timestamp (no local generation)
+
+**Integration Points:**
+-Data Replication (timestamps included in replicated logs)
+-Fault Tolerance (leader failover requires timestamp continuity)
+-Consensus Module (ensures timestamp agreement during leader election)
+
+**Expected Outcome:**
+-Uniform timestamps across all nodes
+-Correct ordering of transactions in distributed logs
+-Improved consistency and reliability of payment history
 
 ---
 
