@@ -1,50 +1,63 @@
 package com.example.payment;
 
-import org.apache.zookeeper.*;
+import org.apache.zookeeper.CreateMode;
+import org.apache.zookeeper.ZooDefs;
+import org.apache.zookeeper.ZooKeeper;
+import org.apache.zookeeper.Watcher;
+
 import java.util.concurrent.CountDownLatch;
+import java.util.logging.Logger;
 
 public class ZKInitializer {
 
-    private static final String ZK_ADDRESS = "localhost:2181";
+    private static final Logger logger = Logger.getLogger(ZKInitializer.class.getName());
+    private static final String ZK_ADDRESS    = "localhost:2181";
+    private static final int    SESSION_TIMEOUT = 5000;
 
-    private static final int SESSION_TIMEOUT = 3000;
+    public static final String ELECTION_PATH = "/leader";
 
     public static void main(String[] args) throws Exception {
         CountDownLatch connectedSignal = new CountDownLatch(1);
-        ZooKeeper zk = new ZooKeeper(ZK_ADDRESS, SESSION_TIMEOUT, event -> {
-            
-            if (event.getState() == Watcher.Event.KeeperState.SyncConnected) {
 
-                System.out.println("Connected to ZooKeeper");
-                connectedSignal.countDown(); // Signal that connection is established
+        ZooKeeper zk = new ZooKeeper(ZK_ADDRESS, SESSION_TIMEOUT, event -> {
+            if (event.getState() == Watcher.Event.KeeperState.SyncConnected) {
+                logger.info("Connected to ZooKeeper");
+                connectedSignal.countDown();
             }
         });
 
         connectedSignal.await();
 
-        createIfNotExists(zk, "/servers");     // Stores active server registrations (EPHEMERAL nodes)
-        createIfNotExists(zk, "/requests");    // Stores incoming client payment requests
-        createIfNotExists(zk, "/processing");  // Stores requests currently being processed
-        createIfNotExists(zk, "/completed");   // Stores successfully completed requests
-        createIfNotExists(zk, "/heartbeat");   // Stores heartbeat nodes for server health monitoring
+        // Initialize all required namespace paths
+        createIfNotExists(zk, "/servers");
+        createIfNotExists(zk, "/requests");
+        createIfNotExists(zk, "/processing");
+        createIfNotExists(zk, "/completed");
+        createIfNotExists(zk, "/heartbeat");
+        createIfNotExists(zk, "/leader");
 
         zk.close();
-
-        System.out.println("ZooKeeper structure initialized.");
+        logger.info("ZooKeeper namespace initialized successfully.");
     }
 
-    private static void createIfNotExists(ZooKeeper zk, String path) throws Exception {
+    public static void initializeNamespace(ZooKeeper zk) throws Exception {
+        createIfNotExists(zk, "/servers");
+        createIfNotExists(zk, "/requests");
+        createIfNotExists(zk, "/processing");
+        createIfNotExists(zk, "/completed");
+        createIfNotExists(zk, "/heartbeat");
+        createIfNotExists(zk, "/leader");
+    }
 
+    static void createIfNotExists(ZooKeeper zk, String path) throws Exception {
         if (zk.exists(path, false) == null) {
-
             zk.create(
                     path,
-                    new byte[0],                    // Empty data stored in node
-                    ZooDefs.Ids.OPEN_ACL_UNSAFE,    // No access control (for lab/demo use)
-                    CreateMode.PERSISTENT           // Node type
+                    new byte[0],
+                    ZooDefs.Ids.OPEN_ACL_UNSAFE,
+                    CreateMode.PERSISTENT
             );
-
-            System.out.println("Created node: " + path);
+            logger.info("Created ZooKeeper node: " + path);
         }
     }
 }

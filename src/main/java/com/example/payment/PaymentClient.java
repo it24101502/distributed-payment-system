@@ -16,18 +16,13 @@ public class PaymentClient implements Watcher {
     private static final Logger logger = Logger.getLogger(PaymentClient.class.getName());
 
     private static final String ZOOKEEPER_ADDRESS = "localhost:2181";
-
-    private static final int SESSION_TIMEOUT = 3000;
-
-    private static final String SERVERS_PATH = "/servers";
-
-    private static final String REQUESTS_PATH = "/requests";
+    private static final int    SESSION_TIMEOUT   = 5000;
+    private static final String SERVERS_PATH      = "/servers";
+    private static final String REQUESTS_PATH     = "/requests";
+    private static final int    REQUEST_INTERVAL  = 3000; // ms between payments
 
     private ZooKeeper zooKeeper;
-    private CountDownLatch connectedSignal = new CountDownLatch(1);
-
-    private static final int REQUEST_INTERVAL = 3000;
-
+    private final CountDownLatch connectedSignal = new CountDownLatch(1);
     private List<String> activeServers = new ArrayList<>();
 
     public static void main(String[] args) {
@@ -36,14 +31,15 @@ public class PaymentClient implements Watcher {
 
     public void startClient() {
         try {
-            connectToZookeeper();                     // Connect to ZooKeeper
-            createParentNodeIfNotExists(REQUESTS_PATH); // Ensure /requests exists
-            updateServerList();                       // Fetch initial active server list
+            connectToZookeeper();
+            ensureRequestsNode();
+            updateServerList();
 
-            // Continuously send payment requests
+            logger.info("PaymentClient started. Sending requests every " + REQUEST_INTERVAL + "ms...");
+
             while (true) {
                 sendPaymentRequest();
-                Thread.sleep(REQUEST_INTERVAL);       // Wait before sending next request
+                Thread.sleep(REQUEST_INTERVAL);
             }
 
         } catch (Exception e) {
@@ -52,53 +48,40 @@ public class PaymentClient implements Watcher {
     }
 
     private void connectToZookeeper() throws IOException, InterruptedException {
-        this.zooKeeper = new ZooKeeper(ZOOKEEPER_ADDRESS, SESSION_TIMEOUT, this);
-        connectedSignal.await();   // Wait until connected
-        logger.info("Connected to ZooKeeper");
+        zooKeeper = new ZooKeeper(ZOOKEEPER_ADDRESS, SESSION_TIMEOUT, this);
+        connectedSignal.await();
+        logger.info("PaymentClient connected to ZooKeeper");
     }
 
-    // Create parent znode only if it does not already exist
-    private void createParentNodeIfNotExists(String path)
-            throws KeeperException, InterruptedException {
-
-        if (zooKeeper.exists(path, false) == null) {
-            zooKeeper.create(
-                    path,
-                    new byte[]{},                      // No initial data
-                    ZooDefs.Ids.OPEN_ACL_UNSAFE,       // No access restriction (lab purpose)
-                    CreateMode.PERSISTENT              // Persistent node (remains after disconnect)
-            );
-            logger.info("Created parent node: " + path);
+    private void ensureRequestsNode() throws KeeperException, InterruptedException {
+        if (zooKeeper.exists(REQUESTS_PATH, false) == null) {
+            zooKeeper.create(REQUESTS_PATH, new byte[]{},
+                    ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT);
         }
     }
 
-    // Fetch list of active servers and set a watcher on /servers
-    private void updateServerList()
-            throws KeeperException, InterruptedException {
-
+    private void updateServerList() throws KeeperException, InterruptedException {
         List<String> servers = zooKeeper.getChildren(SERVERS_PATH, true);
-
         synchronized (this) {
             activeServers = new ArrayList<>(servers);
         }
-
-        logger.info("Active servers updated: " + activeServers);
+        logger.info("Active servers: " + activeServers);
     }
 
     private void sendPaymentRequest() throws Exception {
-
         synchronized (this) {
             if (activeServers.isEmpty()) {
-                logger.warning("No active servers available!");
-                return;
+                logger.warning("No active servers available – request will queue.");
             }
         }
 
-        String requestId = "request_" + UUID.randomUUID().toString().substring(0, 6);
+        String requestId   = "req_" + UUID.randomUUID().toString().substring(0, 8);
         String requestPath = REQUESTS_PATH + "/" + requestId;
 
-        String requestData =
-                "status=PENDING;timestamp=" + System.currentTimeMillis();
+        String requestData = "status=PENDING"
+                + ";amount=100.0"
+                + ";timestamp=" + System.currentTimeMillis()
+                + ";clientId=client_" + ProcessHandle.current().pid();
 
         zooKeeper.create(
                 requestPath,
@@ -107,24 +90,21 @@ public class PaymentClient implements Watcher {
                 CreateMode.PERSISTENT
         );
 
-        logger.info("Request " + requestId + " created in distributed queue");
+        logger.info("Enqueued payment request: " + requestId);
     }
 
     @Override
     public void process(WatchedEvent event) {
-
-        // When connection is successfully established
-        if (event.getState() == KeeperState.SyncConnected) {
+        if (event.getState() == KeeperState.SyncConnected
+                && event.getType() == EventType.None) {
             connectedSignal.countDown();
-            logger.info("Successfully connected to ZooKeeper");
         }
 
-        // If children of /servers change (server crash or new server added)
-        if (event.getType() == EventType.NodeChildrenChanged &&
-                SERVERS_PATH.equals(event.getPath())) {
+        if (event.getType() == EventType.NodeChildrenChanged
+                && SERVERS_PATH.equals(event.getPath())) {
             try {
-                logger.info("Server list changed. Updating...");
-                updateServerList();  // Refresh server list
+                logger.info("Server list changed – updating...");
+                updateServerList();
             } catch (Exception e) {
                 logger.warning("Error updating server list: " + e.getMessage());
             }
@@ -138,16 +118,6 @@ public class PaymentClient implements Watcher {
             } catch (Exception e) {
                 logger.severe("Reconnection failed: " + e.getMessage());
             }
-        }
-    }
-
-    private void close() {
-        try {
-            if (zooKeeper != null) {
-                zooKeeper.close();
-            }
-        } catch (InterruptedException e) {
-            logger.warning("Error closing ZooKeeper connection");
         }
     }
 }

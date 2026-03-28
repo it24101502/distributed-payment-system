@@ -1,273 +1,255 @@
 package com.example.payment;
 
 import org.apache.zookeeper.*;
-import org.apache.zookeeper.Watcher.Event.KeeperState;
 import org.apache.zookeeper.Watcher.Event;
+import org.apache.zookeeper.Watcher.Event.KeeperState;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.logging.Logger;
 
+@Component
 public class PaymentServer implements Watcher {
 
     private static final Logger logger = Logger.getLogger(PaymentServer.class.getName());
 
-    private static final String ZK_ADDRESS = "localhost:2181";
-    private static final int SESSION_TIMEOUT = 3000;
+    @Value("${zookeeper.address:localhost:2181}")
+    private String zkAddress;
 
-    private static final String SERVERS_PATH = "/servers";
-    private static final String REQUESTS_PATH = "/requests";
+    @Value("${zookeeper.session.timeout:5000}")
+    private int sessionTimeout;
+
+    @Value("${server.id:}")
+    private String configuredServerId;
+
+    @Value("${server.port:8080}")
+    private int serverPort;
+
+    private static final String SERVERS_PATH    = "/servers";
+    private static final String REQUESTS_PATH   = "/requests";
     private static final String PROCESSING_PATH = "/processing";
-    private static final String COMPLETED_PATH = "/completed";
-    private static final String HEARTBEAT_PATH = "/heartbeat";
+    private static final String COMPLETED_PATH  = "/completed";
+    private static final String HEARTBEAT_PATH  = "/heartbeat";
 
     private ZooKeeper zooKeeper;
-    private String serverId;  // Unique server name
-    private CountDownLatch connectedSignal = new CountDownLatch(1);
+    private String serverId;
+    private final CountDownLatch connectedSignal = new CountDownLatch(1);
+    private volatile boolean running = true;
 
-    public static void main(String[] args) {
-        String id = args.length > 0 ? args[0] : "server_" + UUID.randomUUID().toString().substring(0, 4);
-        new PaymentServer(id).startServer();
-    }
+    // TimeSync injected via Spring context (shared singleton)
+    private final TimeSync timeSync = new TimeSync();
 
-    public PaymentServer(String serverId) {
-        this.serverId = serverId;
-    }
-
+    @PostConstruct
     public void startServer() {
-        try {
-            connectToZookeeper();
+        new Thread(() -> {
+            try {
+                connectToZookeeper();
 
-            serverId = "server_" + UUID.randomUUID().toString().substring(0, 4); // Generate unique server ID
+                serverId = configuredServerId.isBlank()
+                        ? "server_" + UUID.randomUUID().toString().substring(0, 6)
+                        : configuredServerId;
 
-            createParentZNodes();      
-            registerServer();       
-            recoverStaleProcessing();
-            startHeartbeat();        
-            watchRequests();       
+                createParentZNodes();
+                registerServer();
+                recoverStaleProcessing();
+                startHeartbeat();
+                watchRequests();
 
-        } catch (Exception e) {
-            logger.severe("Server error: " + e.getMessage());
-        }
+            } catch (Exception e) {
+                logger.severe("PaymentServer startup error: " + e.getMessage());
+            }
+        }, "payment-server-main").start();
     }
 
     private void connectToZookeeper() throws IOException, InterruptedException {
-        zooKeeper = new ZooKeeper(ZK_ADDRESS, SESSION_TIMEOUT, this);
-        connectedSignal.await();   
-        logger.info("Connected to ZooKeeper");
+        zooKeeper = new ZooKeeper(zkAddress, sessionTimeout, this);
+        connectedSignal.await();
+        logger.info("[" + serverId + "] Connected to ZooKeeper at " + zkAddress);
     }
 
-    private void createParentZNodes() throws Exception {    
-        createIfNotExists(SERVERS_PATH);
-        createIfNotExists(REQUESTS_PATH);
-        createIfNotExists(PROCESSING_PATH);
-        createIfNotExists(COMPLETED_PATH);
-        createIfNotExists(HEARTBEAT_PATH);
-    }
-
-    private void createIfNotExists(String path) throws Exception {
-        if (zooKeeper.exists(path, false) == null) {
-            zooKeeper.create(
-                    path,
-                    new byte[0],
-                    ZooDefs.Ids.OPEN_ACL_UNSAFE,
-                    CreateMode.PERSISTENT
-            );
-        }
+    private void createParentZNodes() throws Exception {
+        ZKInitializer.initializeNamespace(zooKeeper);
     }
 
     private void registerServer() throws Exception {
-
         String path = SERVERS_PATH + "/" + serverId;
-
         zooKeeper.create(
                 path,
-                "ACTIVE".getBytes(),
+                ("ACTIVE|port=" + serverPort).getBytes(),
                 ZooDefs.Ids.OPEN_ACL_UNSAFE,
-                CreateMode.EPHEMERAL   //  Deleted automatically if server crashes
+                CreateMode.EPHEMERAL
         );
-
-        logger.info("Registered server: " + serverId);
+        logger.info("[" + serverId + "] Registered in ZooKeeper at " + path);
     }
 
-    //Heartbeat Mechanism
     private void startHeartbeat() {
-        new Thread(() -> {
-            while (true) {
+        Thread heartbeatThread = new Thread(() -> {
+            while (running) {
                 try {
                     String path = HEARTBEAT_PATH + "/" + serverId;
-                    String timestamp =
-                            String.valueOf(System.currentTimeMillis());
+                    String timestamp = String.valueOf(System.currentTimeMillis());
 
                     if (zooKeeper.exists(path, false) == null) {
-                        zooKeeper.create(
-                                path,
-                                timestamp.getBytes(),
-                                ZooDefs.Ids.OPEN_ACL_UNSAFE,
-                                CreateMode.EPHEMERAL
-                        );
+                        zooKeeper.create(path, timestamp.getBytes(),
+                                ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL);
                     } else {
-                        zooKeeper.setData(
-                                path,
-                                timestamp.getBytes(),
-                                -1
-                        );
+                        zooKeeper.setData(path, timestamp.getBytes(), -1);
                     }
 
                     Thread.sleep(2000);
-
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
                 } catch (Exception e) {
-                    logger.warning("Heartbeat error: " + e.getMessage());
+                    logger.warning("[" + serverId + "] Heartbeat error: " + e.getMessage());
                 }
             }
-        }).start();
+        }, "heartbeat-" + serverId);
+        heartbeatThread.setDaemon(true);
+        heartbeatThread.start();
     }
 
-    // Recover uncompleted processing tasks
     private void recoverStaleProcessing() throws Exception {
-
-        List<String> processingList =
-                zooKeeper.getChildren(PROCESSING_PATH, false);
-
-        for (String req : processingList) {
-
+        List<String> stale = zooKeeper.getChildren(PROCESSING_PATH, false);
+        if (!stale.isEmpty()) {
+            logger.info("[" + serverId + "] Recovering " + stale.size() + " stale request(s)...");
+        }
+        for (String req : stale) {
             String processingPath = PROCESSING_PATH + "/" + req;
-
             try {
-                byte[] data =
-                        zooKeeper.getData(processingPath, false, null);
-
-                zooKeeper.create(
-                        REQUESTS_PATH + "/" + req,
-                        data,
-                        ZooDefs.Ids.OPEN_ACL_UNSAFE,
-                        CreateMode.PERSISTENT
-                );
-
+                byte[] data = zooKeeper.getData(processingPath, false, null);
+                // Re-queue in /requests so any available server can pick it up
+                zooKeeper.create(REQUESTS_PATH + "/" + req, data,
+                        ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT);
                 zooKeeper.delete(processingPath, -1);
-
-                logger.info("Recovered stale request: " + req);
-
+                logger.info("[" + serverId + "] Recovered stale request: " + req);
             } catch (KeeperException.NodeExistsException ignored) {
+                // Already re-queued by another server
             }
         }
     }
 
-    private void replicatePayment(String requestId) {
-        try {
-            String url = "http://localhost:5000/pay"; // MAIN replication server
-
-            // JSON payload
-            String json = "{ \"transactionId\": \"" + requestId + "\", " +
-                        "\"amount\": 100.0, " +
-                        "\"status\": \"SUCCESS\" }";
-
-            java.net.URL obj = new java.net.URL(url);
-            java.net.HttpURLConnection con = (java.net.HttpURLConnection) obj.openConnection();
-
-            con.setRequestMethod("POST");
-            con.setRequestProperty("Content-Type", "application/json");
-            con.setDoOutput(true);
-
-            try (java.io.OutputStream os = con.getOutputStream()) {
-                os.write(json.getBytes());
-                os.flush();
-            }
-
-            int responseCode = con.getResponseCode();
-            logger.info("Replication response: " + responseCode);
-
-        } catch (Exception e) {
-            logger.warning("Replication failed: " + e.getMessage());
-        }
-    }
-
-    // Continuously watch and process requests
-    /**
-     * @throws Exception
-     */
     private void watchRequests() throws Exception {
-
         List<String> requests = zooKeeper.getChildren(REQUESTS_PATH, event -> {
-
             if (event.getType() == Event.EventType.NodeChildrenChanged) {
                 try {
-                    watchRequests();  // Re-register watcher & process again
+                    watchRequests(); // Re-register watcher
                 } catch (Exception e) {
-                    logger.warning("Watcher re-registration failed: " + e.getMessage());
+                    logger.warning("[" + serverId + "] Watcher re-registration failed: " + e.getMessage());
                 }
             }
         });
 
         for (String req : requests) {
+            String requestPath    = REQUESTS_PATH    + "/" + req;
+            String processingPath = PROCESSING_PATH  + "/" + req;
 
-            String requestPath = REQUESTS_PATH + "/" + req;
-            String processingPath = PROCESSING_PATH + "/" + req;
+            try {
+                byte[] data = zooKeeper.getData(requestPath, false, null);
 
-                try {
-                    byte[] data =
-                            zooKeeper.getData(requestPath, false, null);
+                // Distributed lock: EPHEMERAL node – if we crash, lock is released automatically
+                zooKeeper.create(processingPath, data,
+                        ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL);
 
-                    zooKeeper.create(
-                            processingPath,
-                            data,
-                            ZooDefs.Ids.OPEN_ACL_UNSAFE,
-                            CreateMode.EPHEMERAL   // Lock mechanism
-                    );
+                logger.info("[" + serverId + "] Claimed request: " + req);
 
-                    logger.info(serverId + " claimed " + req);
+                // Simulate processing with HLC timestamp
+                String processedAt = timeSync.now();
+                processPayment(req, processedAt);
 
-                    processPayment(req);
+                // Replicate to Spring Boot REST layer (data replication module)
+                replicatePayment(req, processedAt);
 
-                    replicatePayment(req); // data-replication module
+                // Mark as completed (PERSISTENT)
+                zooKeeper.create(COMPLETED_PATH + "/" + req,
+                        ("DONE|processedBy=" + serverId + "|ts=" + processedAt).getBytes(),
+                        ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT);
 
-                    zooKeeper.create(
-                            COMPLETED_PATH + "/" + req,
-                            "DONE".getBytes(),
-                            ZooDefs.Ids.OPEN_ACL_UNSAFE,
-                            CreateMode.PERSISTENT
-                    );
+                // Clean up
+                zooKeeper.delete(requestPath, -1);
+                zooKeeper.delete(processingPath, -1);
 
-                    // DELETE original request
-                    zooKeeper.delete(requestPath, -1);
+                logger.info("[" + serverId + "] Completed request: " + req + " at " + processedAt);
 
-                    // Remove processing lock
-                    zooKeeper.delete(processingPath, -1);
-
-                    logger.info(serverId + " completed " + req);
-
-                } catch (KeeperException.NodeExistsException e) {
-                    // Another server already claimed it
-                } catch (KeeperException.NoNodeException e) {
-                    // Request already taken by another server
-                }
+            } catch (KeeperException.NodeExistsException e) {
+                // Another server claimed this request – skip
+            } catch (KeeperException.NoNodeException e) {
+                // Request already removed by another server – skip
+            }
         }
-        
     }
-    
-    // Simulate payment processing
-    private void processPayment(String requestId)
-            throws InterruptedException {
 
-        logger.info(serverId + " processing " + requestId);
-        Thread.sleep(3000);
+    private void processPayment(String requestId, String timestamp) throws InterruptedException {
+        logger.info("[" + serverId + "] Processing payment: " + requestId + " ts=" + timestamp);
+        Thread.sleep(500); // Simulated processing time
+    }
+
+    private void replicatePayment(String requestId, String timestamp) {
+        try {
+            String primaryUrl = "http://localhost:" + serverPort + "/pay";
+            String json = "{\"transactionId\":\"" + requestId
+                    + "\",\"amount\":100.0"
+                    + ",\"timestamp\":\"" + timestamp + "\""
+                    + ",\"status\":\"SUCCESS\""
+                    + ",\"serverId\":\"" + serverId + "\"}";
+
+            java.net.URL url = new java.net.URL(primaryUrl);
+            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(3000);
+            conn.setReadTimeout(3000);
+
+            try (java.io.OutputStream os = conn.getOutputStream()) {
+                os.write(json.getBytes());
+            }
+            int code = conn.getResponseCode();
+            logger.info("[" + serverId + "] Replication response for " + requestId + ": HTTP " + code);
+
+        } catch (Exception e) {
+            logger.warning("[" + serverId + "] Replication failed for " + requestId + ": " + e.getMessage());
+        }
     }
 
     @Override
     public void process(WatchedEvent event) {
-
-        if (event.getType() == Event.EventType.None &&
-            event.getState() == KeeperState.SyncConnected) {
-
-            connectedSignal.countDown();
-            logger.info("Server connected to ZooKeeper");
-        }
-
-        if (event.getState() == KeeperState.Expired) {
-            logger.severe("Session expired. Restart server.");
+        if (event.getType() == Event.EventType.None) {
+            if (event.getState() == KeeperState.SyncConnected) {
+                connectedSignal.countDown();
+                logger.info("[" + serverId + "] ZooKeeper session established");
+            } else if (event.getState() == KeeperState.Expired) {
+                logger.severe("[" + serverId + "] ZooKeeper session expired! Attempting reconnect...");
+                try {
+                    connectToZookeeper();
+                    registerServer();
+                } catch (Exception e) {
+                    logger.severe("[" + serverId + "] Reconnect failed: " + e.getMessage());
+                }
+            } else if (event.getState() == KeeperState.Disconnected) {
+                logger.warning("[" + serverId + "] Disconnected from ZooKeeper. Will reconnect automatically.");
+            }
         }
     }
-}
 
+    @PreDestroy
+    public void shutdown() {
+        running = false;
+        try {
+            if (zooKeeper != null) {
+                zooKeeper.close();
+                logger.info("[" + serverId + "] ZooKeeper connection closed");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    public String getServerId() { return serverId; }
+}
