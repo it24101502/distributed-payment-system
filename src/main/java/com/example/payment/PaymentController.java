@@ -14,14 +14,13 @@ public class PaymentController {
         this.ledgerService = ledgerService;
     }
 
-    private String[] backups = {
+    private final String[] backups = {
             "http://localhost:5001/replicate",
             "http://localhost:5002/replicate"
     };
 
     @PostMapping("/pay")
     public String processPayment(@RequestBody Payment payment) {
-
         if (ledgerService.exists(payment.getTransactionId())) {
             return "Duplicate transaction";
         }
@@ -30,19 +29,11 @@ public class PaymentController {
         ledgerService.addPayment(payment);
 
         RestTemplate restTemplate = new RestTemplate();
-
         for (String backup : backups) {
             try {
                 restTemplate.postForObject(backup, payment, String.class);
             } catch (Exception e) {
-                System.out.println("Retrying backup...");
-
-                try {
-                    Thread.sleep(1000);
-                    restTemplate.postForObject(backup, payment, String.class);
-                } catch (Exception ex) {
-                    System.out.println("Backup failed permanently");
-                }
+                System.out.println("Backup unreachable");
             }
         }
 
@@ -51,11 +42,9 @@ public class PaymentController {
 
     @PostMapping("/replicate")
     public String replicate(@RequestBody Payment payment) {
-
         if (!ledgerService.exists(payment.getTransactionId())) {
             ledgerService.addPayment(payment);
         }
-
         return "Replication stored";
     }
 

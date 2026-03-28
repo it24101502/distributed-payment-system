@@ -11,6 +11,7 @@ import java.util.List;
 public class FollowerServer {
 
     private static List<Payment> paymentLog = new ArrayList<>();
+    private static LamportClock clock = new LamportClock();
 
     public static void main(String[] args) throws Exception {
 
@@ -25,6 +26,11 @@ public class FollowerServer {
                 String body = new String(exchange.getRequestBody().readAllBytes());
 
                 Payment payment = Payment.fromJSON(body);
+
+                try {
+                    int receivedTime = Integer.parseInt(payment.getTimestamp().replace("L",""));
+                    clock.update(receivedTime);
+                } catch (Exception ignored) {}
 
                 paymentLog.add(payment);
 

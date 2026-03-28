@@ -28,7 +28,12 @@ public class PaymentServer implements Watcher {
     private CountDownLatch connectedSignal = new CountDownLatch(1);
 
     public static void main(String[] args) {
-        new PaymentServer().startServer();
+        String id = args.length > 0 ? args[0] : "server_" + UUID.randomUUID().toString().substring(0, 4);
+        new PaymentServer(id).startServer();
+    }
+
+    public PaymentServer(String serverId) {
+        this.serverId = serverId;
     }
 
     public void startServer() {

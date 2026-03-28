@@ -1,7 +1,6 @@
 package com.example.payment;
 
 import org.apache.zookeeper.*;
-
 import java.util.concurrent.CountDownLatch;
 
 public class ZKInitializer {
@@ -11,9 +10,7 @@ public class ZKInitializer {
     private static final int SESSION_TIMEOUT = 3000;
 
     public static void main(String[] args) throws Exception {
-
         CountDownLatch connectedSignal = new CountDownLatch(1);
-
         ZooKeeper zk = new ZooKeeper(ZK_ADDRESS, SESSION_TIMEOUT, event -> {
             
             if (event.getState() == Watcher.Event.KeeperState.SyncConnected) {
